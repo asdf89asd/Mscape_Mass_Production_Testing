@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jetson 产测上位机</title>
+  <link id="faviconLink" rel="icon" href="/mscape_logo.png" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("mscape_theme");
+        document.documentElement.dataset.theme = saved === "dark" ? "dark" : "light";
+      } catch (_e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- 顶部控制栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <img id="brandLogo" class="brand-logo" src="/mscape_logo.png" alt="MSCAPE 灵境智源" />
+      <span class="brand-divider"></span>
+      <div class="brand-text-wrap">
+        <span id="brandTitle">产测上位机</span>
+        <span id="brandSubtitle" class="brand-subtitle">自动化量产测试系统</span>
+      </div>
+      <span class="brand-dot" id="healthDot" title="服务连接状态"></span>
+      <span class="nav-badge badge-idle" id="verBadge" style="cursor:pointer" onclick="switchTab('env')" title="点击进入环境安装与更新">v1.1.14</span>
+      <span class="nav-badge badge-idle" id="netModeBadge" style="cursor:pointer" onclick="switchTab('env')" title="点击检查联网/更新">检测网络...</span>
+      <span class="nav-badge badge-idle" id="rootBadge">检查权限...</span>
+    </div>
+    <div class="topbar-controls">
+      <div class="top-model-picker" id="topModelPicker" style="position:relative;display:inline-flex;align-items:center;gap:6px;">
+        <span style="color:var(--text-secondary);font-weight:600;white-space:nowrap;">当前型号:</span>
+        <select id="profileSelect" style="display:none;"></select>
+        <button type="button" id="topModelPickerBtn" onclick="toggleTopModelPicker(event)" style="min-width:210px;max-width:280px;display:inline-flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;background:var(--input-bg);color:var(--text);border:1px solid var(--border-strong);border-radius:6px;cursor:pointer;font-size:12.5px;text-align:left;">
+          <span id="topModelPickerLabel" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">-- 请选择测试型号 (未配置) --</span>
+          <span style="color:var(--muted);font-size:11px;">▾</span>
+        </button>
+        <div id="topModelPickerMenu" style="display:none;position:absolute;top:calc(100% + 6px);left:68px;min-width:280px;max-width:360px;max-height:420px;overflow-y:auto;background:var(--panel);border:1px solid var(--border-strong);border-radius:8px;box-shadow:var(--shadow-lg);z-index:9999;padding:6px;"></div>
+      </div>
+      <span class="nav-badge badge-idle" id="activeModelBadge" title="当前已生效的主板配置型号">未配置</span>
+      <input type="file" id="profileImportFile" accept=".json" multiple style="display:none" onchange="handleImportProfileFile(this)" />
+      <div id="topCfgMenuWrap" style="position:relative;display:inline-flex;align-items:center;">
+        <button type="button" class="btn-sm" id="topCfgMenuBtn" onclick="toggleTopCfgMenu(event)" title="型号配置管理：打开配置库、保存、另存、导入与导出" style="display:inline-flex;align-items:center;gap:5px;padding:5px 10px;">
+          <span>⚙️ 配置</span>
+          <span class="nav-badge badge-idle" id="topCfgCountBadge" style="font-size:10px;padding:1px 5px;">-</span>
+          <span style="color:var(--muted);font-size:10px;">▾</span>
+        </button>
+        <div id="topCfgDropdown" style="display:none;position:absolute;top:calc(100% + 6px);right:0;min-width:190px;background:var(--panel);border:1px solid var(--border-strong);border-radius:8px;box-shadow:var(--shadow-lg);z-index:9999;padding:5px;">
+          <div class="dropdown-item" onclick="closeTopCfgMenu();switchTab('config')" style="padding:7px 10px;border-radius:5px;cursor:pointer;font-size:12.5px;color:var(--accent);font-weight:600;">📂 打开配置文件管理</div>
+          <div style="height:1px;background:var(--border);margin:4px 0;"></div>
+          <div class="dropdown-item" onclick="closeTopCfgMenu();saveCurrentProfile()" style="padding:7px 10px;border-radius:5px;cursor:pointer;font-size:12.5px;color:var(--text);">💾 保存当前配置</div>
+          <div class="dropdown-item" onclick="closeTopCfgMenu();saveAsNewProfile()" style="padding:7px 10px;border-radius:5px;cursor:pointer;font-size:12.5px;color:var(--text);">➕ 另存为新版本</div>
+          <div class="dropdown-item" onclick="closeTopCfgMenu();document.getElementById('profileImportFile').click()" style="padding:7px 10px;border-radius:5px;cursor:pointer;font-size:12.5px;color:var(--text);">📥 批量导入 (.json)</div>
+          <div class="dropdown-item" onclick="closeTopCfgMenu();exportProfileJson()" style="padding:7px 10px;border-radius:5px;cursor:pointer;font-size:12.5px;color:var(--text);">⬇ 导出当前配置</div>
+        </div>
+      </div>
+      <span style="width:1px;height:20px;background:var(--border-strong);"></span>
+      <button class="btn-success" id="btnSuiteOnce" onclick="startSuite(false)">▶ 全功能一次测试</button>
+      <button class="btn-warn" id="btnSuiteLoop" onclick="startSuite(true)">🔁 全功能持续老化</button>
+      <button class="btn-danger" id="btnStopAll" onclick="stopRunner()">⏹ 停止测试</button>
+      <div class="seg-group" id="densitySeg" title="切换界面字号密度">
+        <button class="seg-btn active" data-density="auto" onclick="setUiDensity('auto')" style="padding:3px 7px;font-size:11px">自适应</button>
+        <button class="seg-btn" data-density="compact" onclick="setUiDensity('compact')" style="padding:3px 7px;font-size:11px">紧凑</button>
+        <button class="seg-btn" data-density="large" onclick="setUiDensity('large')" style="padding:3px 7px;font-size:11px">大字</button>
+      </div>
+      <button type="button" class="theme-icon-btn" id="btnThemeToggle" onclick="toggleTheme()" title="当前：浅色模式（点击切换暗色）" aria-label="切换浅色或暗色主题" aria-pressed="false">
+        <svg class="theme-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <g class="icon-sun">
+            <circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.32" />
+            <circle cx="12" cy="12" r="4.4" fill="currentColor" />
+            <g stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <line x1="12" y1="1.8" x2="12" y2="4.1" />
+              <line x1="12" y1="19.9" x2="12" y2="22.2" />
+              <line x1="4.79" y1="4.79" x2="6.41" y2="6.41" />
+              <line x1="17.59" y1="17.59" x2="19.21" y2="19.21" />
+              <line x1="1.8" y1="12" x2="4.1" y2="12" />
+              <line x1="19.9" y1="12" x2="22.2" y2="12" />
+              <line x1="4.79" y1="19.21" x2="6.41" y2="17.59" />
+              <line x1="17.59" y1="6.41" x2="19.21" y2="4.79" />
+            </g>
+          </g>
+          <path class="icon-moon" d="M20.35 14.35A8.5 8.5 0 0 1 9.65 3.65a8.5 8.5 0 1 0 10.7 10.7z" fill="currentColor" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- 左侧导航栏 -->
+    <nav class="sidebar" id="sidebarNav">
+      <div class="sidebar-menu">
+        <div class="nav-item active" data-tab="overview"><span>📊 测试总览与批量控制</span><span class="nav-badge badge-idle" id="nav-badge-overview">-</span></div>
+        <div class="nav-item" data-tab="sysinfo"><span>🖥️ 版本信息 & 主要设备</span></div>
+        <div class="nav-item" data-tab="gpio"><span>💡 (1) GPIO 跑马灯</span><span class="nav-badge badge-idle" id="nav-badge-gpio">-</span></div>
+        <div class="nav-item" data-tab="serial"><span>🔌 (2) COM口 485/232</span><span class="nav-badge badge-idle" id="nav-badge-rs485">-</span></div>
+        <div class="nav-item" data-tab="spi"><span>📡 (3) SPI 传感器</span><span class="nav-badge badge-idle" id="nav-badge-spi">-</span></div>
+        <div class="nav-item" data-tab="i2c"><span>📟 (4) I2C & 0x3C OLED</span><span class="nav-badge badge-idle" id="nav-badge-i2c">-</span></div>
+        <div class="nav-item" data-tab="can"><span>🚗 (5) CAN / CANFD</span><span class="nav-badge badge-idle" id="nav-badge-can">-</span></div>
+        <div class="nav-item" data-tab="stress"><span>🔥 (6) 压测 & 性能监控</span><span class="nav-badge badge-idle" id="nav-badge-stress">jtop</span></div>
+        <div class="nav-item" data-tab="usb"><span>🔋 (9) USB 实时监控</span><span class="nav-badge badge-idle" id="nav-badge-usb">-</span></div>
+        <div class="nav-item" data-tab="audio"><span>🔊 (10) 扬声器 / 音频</span><span class="nav-badge badge-idle" id="nav-badge-audio">-</span></div>
+        <div class="nav-item" data-tab="ethernet"><span>🌐 (11) ETH & iperf3</span><span class="nav-badge badge-idle" id="nav-badge-ethernet">-</span></div>
+        <div class="nav-item" data-tab="wifi"><span>📶 (12) WiFi 连通 & 打流</span><span class="nav-badge badge-idle" id="nav-badge-wifi">-</span></div>
+        <div class="nav-divider">硬件诊断与日志</div>
+        <div class="nav-item" data-tab="dmesg"><span>🩺 内核日志 (dmesg)</span><span class="nav-badge badge-idle" id="nav-badge-dmesg">-</span></div>
+        <div class="nav-item" data-tab="topology"><span>🔎 PCIe & USB 链路驱动</span></div>
+        <div class="nav-divider">系统与运维</div>
+        <div class="nav-item" data-tab="env"><span>🧰 离线环境与更新</span><span class="nav-badge badge-idle" id="nav-badge-env">-</span></div>
+        <div class="nav-item" data-tab="reports"><span>📁 历史报告与日志</span></div>
+      </div>
+      <div class="sidebar-footer" id="sidebarFooter">
+        <div>软件版本: <b id="footerAppVer" style="color:var(--text)">v1.1.14</b></div>
+        <div>DEB 包: <span class="deb-tag" id="footerDebVer">检查中...</span></div>
+        <div id="footerCompany" style="margin-top:2px;opacity:0.8">Mscape Test Suite</div>
+      </div>
+    </nav>
+
+    <!-- 右侧主内容区 + 底部实时日志 -->
+    <div class="main-col">
+      <main class="content">
+
+        <!-- 0. 测试总览 -->
+        <section class="section active" id="tab-overview">
+          <div class="section-header">
+            <div>
+              <div class="section-title">产测总览 & 批量自动化执行</div>
+              <div class="section-sub" id="profileDescText">选择机型配置后，可执行全功能一次测试、全功能持续老化、单项一次或单项持续测试。</div>
+            </div>
+            <div class="row">
+              <label>持续轮次(0=无限): <input type="number" id="suiteMaxRounds" value="0" min="0" style="width:72px"></label>
+              <label>轮间间隔(s): <input type="number" id="suiteInterval" value="2" min="0.5" step="0.5" style="width:66px"></label>
+            </div>
+          </div>
+
+          <div class="grid-4" style="margin-bottom:14px;">
+            <div class="kpi"><div class="kpi-label">当前执行模式</div><div class="kpi-val" id="ovMode">待机</div></div>
+            <div class="kpi"><div class="kpi-label">当前轮次</div><div class="kpi-val" id="ovRound">0</div></div>
+            <div class="kpi"><div class="kpi-label">正在执行项目</div><div class="kpi-val" id="ovCurrent">-</div></div>
+            <div class="kpi"><div class="kpi-label">最新报告</div><div class="kpi-val mono" style="font-size:12px" id="ovReport">-</div></div>
+          </div>
+
+          <!-- 检测到上次异常关机/重启时的醒目黑匣子告警横幅 -->
+          <div class="card" id="crashAlertBanner" style="display:none;border-color:var(--red);background:var(--red-bg);">
+            <div class="row" style="justify-content:space-between;">
+              <div>
+                <b style="color:var(--red);font-size:14px;">🚨 检测到上次运行发生异常关机 / 意外重启！黑匣子已自动截取崩溃前数据</b>
+                <div class="mt-8" id="crashAlertSummary" style="color:var(--red);font-size:12.5px;"></div>
+              </div>
+              <div class="row">
+                <button class="btn-danger btn-sm" onclick="switchTab('reports')">🔎 查看黑匣子崩溃报告</button>
+                <button class="btn-ghost btn-sm" onclick="dismissCrashAlert()">我知道了</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 基础系统版本与已加载主要设备（固定基础显示，不放入测试选项） -->
+          <div class="card">
+            <div class="card-title">
+              <span>🖥️ 本机基础版本信息 & 已加载主要设备</span>
+              <div class="row">
+                <button class="btn-sm" onclick="refreshSysinfoAndDevices()">🔄 刷新</button>
+                <button class="btn-sm" onclick="switchTab('sysinfo')">查看完整设备明细 →</button>
+              </div>
+            </div>
+            <div class="grid-4" id="overviewBaseInfoGrid">
+              <div class="kpi"><div class="kpi-label">系统信息</div><div class="kpi-val text-muted">读取中...</div></div>
+            </div>
+          </div>
+
+          <!-- 未选择型号时的引导提示 -->
+          <div class="card" id="noModelBanner" style="border-color:var(--amber);background:rgba(245,158,11,0.08);">
+            <div class="row" style="justify-content:space-between;">
+              <div>
+                <b style="color:var(--amber);font-size:14px;">⚠ 当前尚未选择测试型号（未配置）</b>
+                <div class="text-muted mt-8">请先在顶部「当前型号」下拉框中选择对应的主板型号，或导入标准 JSON 型号配置文件，系统将自动按配置加载对应组数的 DI/DO、485/232、SPI、I2C、CAN 等参数。</div>
+              </div>
+              <div class="row">
+                <button class="btn-primary" onclick="document.getElementById('profileImportFile').click()">📥 导入配置文件</button>
+                <button class="btn-sm" onclick="switchTab('config')">📂 打开配置文件管理</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="profileSummaryCard" style="border-color:rgba(56,189,248,0.45);display:none;">
+            <div class="card-title">
+              <span id="profileSummaryTitle">当前型号硬件配置速览（切换顶部型号即时联动）</span>
+              <div class="row">
+                <button class="btn-sm" onclick="switchTab('config')">⚙️ 快速修改此型号配置</button>
+              </div>
+            </div>
+            <div class="grid-4" id="profileHardwareSummary"></div>
+          </div>
+
+          <div class="card">
+            <div class="grid-4" id="ovSummaryMeter" style="margin-bottom:12px;">
+              <div class="kpi"><div class="kpi-label">已勾选测试总项</div><div class="kpi-val" id="ovTotalItems">0 项</div></div>
+              <div class="kpi"><div class="kpi-label">通过项数</div><div class="kpi-val text-pass" id="ovPassItems">0 项</div></div>
+              <div class="kpi"><div class="kpi-label">未通过项数</div><div class="kpi-val text-fail" id="ovFailItems">0 项</div></div>
+              <div class="kpi"><div class="kpi-label">未测项 / 累计通过·失败</div><div class="kpi-val" style="font-size:14px;" id="ovPendingAndTotal">0 项 · 0 / 0</div></div>
+            </div>
+            <div class="card-title">
+              <span>⚡ 全功能并行老化控制 & 接口快捷参数</span>
+              <div class="row">
+                <label style="color:var(--text);font-weight:600;" title="开启后所有勾选接口在独立线程同时并发测试">
+                  <input type="checkbox" id="suiteParallelChk" checked> 并行并发测试
+                </label>
+                <button class="btn-primary btn-sm" onclick="selectStandardAgingPreset()" title="一键勾选 GPIO + 当前COM口 + SPI + I2C + CAN + 扬声器 + ETH">🔥 勾选标准老化组合</button>
+                <button class="btn-sm" onclick="toggleAllSuiteItems(true)">全选</button>
+                <button class="btn-sm" onclick="toggleAllSuiteItems(false)">全不选</button>
+              </div>
+            </div>
+
+            <!-- COM口(485/232切换) + ETH TCP打流 + 扬声器音频快捷配置条 -->
+            <div class="sub-strip" style="margin-bottom:10px;">
+              <span style="font-weight:700;color:var(--accent);font-size:12px;">COM口模式:</span>
+              <div class="seg-group" id="ovComModeSeg">
+                <button class="seg-btn active" data-com="rs485" onclick="setOverviewComMode('rs485')" style="padding:3px 9px;font-size:11.5px;">RS485 (默认)</button>
+                <button class="seg-btn" data-com="rs232" onclick="setOverviewComMode('rs232')" style="padding:3px 9px;font-size:11.5px;">RS232</button>
+              </div>
+              <span style="width:1px;height:18px;background:var(--border-strong);"></span>
+              <span style="font-weight:700;color:var(--accent);font-size:12px;">ETH测试:</span>
+              <select id="ovEthMode" onchange="syncOverviewAgingCfg()" style="padding:3px 22px 3px 7px;">
+                <option value="tcp">TCP 打流 (iperf3)</option>
+                <option value="ping">仅 Ping 连通</option>
+              </select>
+              <label>对端IP: <input type="text" id="ovEthServerIp" placeholder="留空则本机TCP环回" style="width:138px;" onchange="syncOverviewAgingCfg()"></label>
+              <label>端口: <input type="number" id="ovEthPort" value="5201" style="width:62px;" onchange="syncOverviewAgingCfg()"></label>
+              <label>每轮(s): <input type="number" id="ovEthDur" value="5" min="2" max="60" style="width:52px;" onchange="syncOverviewAgingCfg()"></label>
+              <span style="width:1px;height:18px;background:var(--border-strong);"></span>
+              <label>音频文件: <input type="text" id="ovAudioFile" placeholder="默认内置测试音" style="width:140px;" onchange="syncOverviewAgingCfg()"></label>
+              <button class="btn-ghost btn-sm" onclick="openFileBrowser('ovAudioFile')" title="选择扬声器循环播放的音频文件">📂</button>
+            </div>
+
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:44px">启用</th>
+                  <th style="width:190px">测试项目</th>
+                  <th style="width:96px">最新状态</th>
+                  <th style="width:110px">通过 / 失败</th>
+                  <th>最新结果详情</th>
+                  <th style="width:170px">单项操作</th>
+                </tr>
+              </thead>
+              <tbody id="overviewTableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- 并行接口实时数据流分窗监控墙 -->
+          <div class="card" id="parallelStreamsCard" style="border-color:rgba(56,189,248,0.4);">
+            <div class="card-title">
+              <span>📺 并行接口实时数据流窗口（每个接口独立显示真实收发与指标流）</span>
+              <div class="row">
+                <div class="seg-group" id="streamColsSeg" title="切换分窗列数">
+                  <button class="seg-btn active" data-cols="auto" onclick="setStreamGridCols('auto')" style="padding:2px 8px;font-size:11px;">自适应</button>
+                  <button class="seg-btn" data-cols="2" onclick="setStreamGridCols('2')" style="padding:2px 8px;font-size:11px;">2列</button>
+                  <button class="seg-btn" data-cols="3" onclick="setStreamGridCols('3')" style="padding:2px 8px;font-size:11px;">3列</button>
+                </div>
+                <label><input type="checkbox" id="streamAutoScroll" checked> 自动滚底</label>
+                <button class="btn-sm" onclick="clearAllStreamWindows()">清空分窗</button>
+              </div>
+            </div>
+            <div class="stream-grid" id="parallelStreamsGrid">
+              <div class="text-muted" style="padding:12px;">请先选择型号并勾选测试项，启动测试后各接口的实时数据流将自动按分窗平铺展示在此。</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- (7)(8) 版本信息 & 已加载主要设备 -->
+        <section class="section" id="tab-sysinfo">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(7) 系统版本信息 & (8) 已加载的主要设备</div>
+              <div class="section-sub">自动读取 Jetson/Ubuntu 版本、CPU/CUDA 核心、GPU 频率、网卡/WiFi/蓝牙/NVMe/5G 模块与 PCIe 驱动。</div>
+            </div>
+            <div class="row">
+              <button class="btn-primary" onclick="refreshSysinfoAndDevices()">🔄 刷新全部信息</button>
+            </div>
+          </div>
+
+          <div class="grid-4" id="sysinfoKpis"></div>
+
+          <div class="grid-2 mt-12">
+            <div class="card">
+              <div class="card-title"><span>以太网卡 & WiFi / 蓝牙模块</span></div>
+              <div id="devNetContainer" class="text-muted">加载中...</div>
+            </div>
+            <div class="card">
+              <div class="card-title"><span>挂载磁盘 (含 NVMe) & 5G 模块</span></div>
+              <div id="devDisk5gContainer" class="text-muted">加载中...</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>PCIe 硬件与绑定驱动列表 (lspci -nnk)</span></div>
+            <div style="max-height:240px;overflow-y:auto;">
+              <table>
+                <thead><tr><th>总线槽位</th><th>设备类型</th><th>型号参数</th><th>内核驱动</th></tr></thead>
+                <tbody id="pciTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 📂 配置文件与型号管理（多机型 · 多硬件版本 · 唯一标准 JSON 格式） -->
+        <section class="section" id="tab-config">
+          <div class="section-header">
+            <div>
+              <div class="section-title">📂 配置文件与型号管理（按主型号归类 · 支持 // 注释 JSON）</div>
+              <div class="section-sub">支持直接导入含 // 中文注释的 .json 配置文件并永久保存；按纯主型号自动归类（如 N210 下直接列出 N210-A1.0 / N210-A1D2-7.2.1 等），点击即可选用、编辑、复制新版或对比差异。</div>
+            </div>
+            <div class="row">
+              <button class="btn-primary btn-sm" onclick="document.getElementById('profileImportFile').click()">📥 批量导入 (.json)</button>
+              <button class="btn-sm" onclick="downloadJsonTemplate()">📋 下载标准模板</button>
+              <button class="btn-sm" onclick="openJsonGuideModal()" title="弹窗查看手改 JSON 字段速查与避坑说明">📖 填写说明</button>
+              <button class="btn-success btn-sm" onclick="createBlankModelNow()">➕ 新建空白型号</button>
+              <button class="btn-sm" onclick="openProfileDiffModal()">⚖️ 版本差异对比</button>
+            </div>
+          </div>
+
+          <!-- 配置文件管理库（始终显示，按系列 -> 机型 -> 硬件版本归类） -->
+          <div class="card" style="border-color:rgba(56,189,248,0.35);">
+            <div class="card-title">
+              <div class="row">
+                <span>📚 已导入配置文件库</span>
+                <span class="nav-badge badge-idle" id="cfgLibCountBadge">0 份</span>
+              </div>
+              <div class="row">
+                <div class="cfg-series-tabs" id="cfgSeriesTabs"></div>
+                <input type="text" id="cfgSearchInput" placeholder="搜索机型 / 版本 / 说明..." style="width:190px" oninput="renderProfileManagerList()">
+              </div>
+            </div>
+            <div class="cfg-lib-grid" id="cfgProfileLibBody"></div>
+          </div>
+
+          <div id="cfgNoModelTip" class="card" style="display:none;border-color:var(--amber);">
+            <div class="row" style="justify-content:space-between;">
+              <div>
+                <b style="color:var(--amber)">当前未选中任何配置文件</b> — 请在上方「已导入配置文件库」点击任意版本的「📌 选用」或「✏️ 编辑」，即可在下方展开全部硬件参数表单。
+              </div>
+              <div class="row">
+                <button class="btn-primary btn-sm" onclick="document.getElementById('profileImportFile').click()">📥 批量导入 .json</button>
+                <button class="btn-success btn-sm" onclick="createBlankModelNow()">➕ 新建空白型号</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="cfgEditorBody">
+            <!-- 当前正在编辑的配置文件操作条 -->
+            <div class="card" style="border-color:rgba(34,197,94,0.38);background:rgba(34,197,94,0.05);">
+              <div class="row" style="justify-content:space-between;">
+                <div class="row">
+                  <b style="color:var(--text);font-size:13.5px;">✏️ 当前编辑文件：</b>
+                  <span class="nav-badge badge-pass" id="cfgEditingBadge">-</span>
+                  <span class="text-muted" style="font-size:12px;">下方修改立即同步到全部测试页，点击右侧「💾 保存修改」永久写入磁盘</span>
+                </div>
+                <div class="row">
+                  <button class="btn-primary btn-sm" onclick="saveCurrentProfile()">💾 保存修改</button>
+                  <button class="btn-success btn-sm" onclick="openDeriveProfileModal()">📋 复制派生新版</button>
+                  <button class="btn-sm" onclick="openProfileDiffModal()">⚖️ 对比差异</button>
+                  <button class="btn-sm" onclick="exportProfileJson()">⬇ 导出 JSON</button>
+                  <button class="btn-danger btn-sm" onclick="deleteCurrentProfile()">🗑 删除此文件</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 1. 型号基本信息与快捷操作 -->
+            <div class="card">
+              <div class="card-title">
+                <span>1. 型号与版本信息 & 快捷组数预设</span>
+                <div class="row">
+                  <button class="btn-ghost btn-sm" onclick="toggleBulkGpioPanel()">📋 批量粘贴 DI/DO 表格</button>
+                </div>
+              </div>
+              <div class="row">
+                <label>系列: <input type="text" id="cfgModelSeries" style="width:108px" placeholder="如 N系列" onchange="syncQuickModelMeta()"></label>
+                <label>主型号分类: <input type="text" id="cfgModelProduct" style="width:96px" placeholder="如 N210" onchange="syncQuickModelMeta()"></label>
+                <label>完整配置名: <input type="text" id="cfgModelName" style="width:180px" placeholder="如 N210-A1D2-7.2.1" onchange="syncQuickModelMeta()"></label>
+                <label style="flex:1;min-width:190px">备注说明: <input type="text" id="cfgModelDesc" style="flex:1;min-width:160px" onchange="syncQuickModelMeta()"></label>
+              </div>
+              <div class="row mt-8">
+                <label>GPIO 方式:
+                  <select id="cfgGpioMode" onchange="cfgSetGpioMode(this.value)">
+                    <option value="name">形式1: 物理引脚名 (PQ.04)</option>
+                    <option value="number">形式2: 内核编号 (677)</option>
+                  </select>
+                </label>
+                <span style="width:1px;height:18px;background:var(--border-strong)"></span>
+                <span>DI/DO 快设:</span>
+                <button class="btn-sm" onclick="quickSetGpioCount(4)">4组</button>
+                <button class="btn-sm" onclick="quickSetGpioCount(6)">6组</button>
+                <button class="btn-sm" onclick="quickSetGpioCount(8)">8组</button>
+              </div>
+              <div id="cfgGpioBulkPanel" class="sub-strip mt-12" style="display:none;flex-direction:column;align-items:stretch;">
+                <div class="text-muted" style="font-size:11.5px">每行一组，支持直接从表格复制粘贴，格式：<span class="mono">DO引脚名, DO内核号, DI引脚名, DI内核号</span>（可选追加 <span class="mono">, DO_chip, DO_line, DI_chip, DI_line</span>）</div>
+                <textarea id="cfgGpioBulkBox" class="mono" rows="4" style="width:100%" placeholder="PQ.04, 677, PB.07, 555&#10;PQ.05, 678, PY.03, 608"></textarea>
+                <div class="row">
+                  <button class="btn-primary btn-sm" onclick="applyBulkGpioText()">✔ 解析并覆盖 GPIO 组</button>
+                  <button class="btn-sm" onclick="loadBulkGpioText()">🔄 从当前型号重新载入</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. GPIO DI/DO 可视化配置表 -->
+            <div class="card">
+              <div class="card-title">
+                <span>2. GPIO DI/DO 分组配置（最多 8 组 · 选填 chip/line 支持 Thor/Ubuntu 24.04 libgpiod）</span>
+                <div class="row">
+                  <button class="btn-sm" onclick="showGpioCatalogModal()">📖 系统GPIO映射</button>
+                  <button class="btn-success btn-sm" onclick="cfgAddGpioGroup()">➕ 添加一组</button>
+                  <button class="btn-danger btn-sm" onclick="cfgRemoveGpioGroup()">➖ 减少一组</button>
+                </div>
+              </div>
+              <div style="overflow-x:auto;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:48px">启用</th>
+                      <th style="width:62px">组号</th>
+                      <th>DO 引脚名</th>
+                      <th>DO 内核号</th>
+                      <th>DO chip:line(选填)</th>
+                      <th>DI 引脚名</th>
+                      <th>DI 内核号</th>
+                      <th>DI chip:line(选填)</th>
+                      <th style="width:52px">删</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cfgGpioTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 3. COM 串口 (RS485 / RS232) 可视化配置表 -->
+            <div class="card">
+              <div class="card-title">
+                <span>3. COM 串口配置（RS485 差分对测组 & RS232 自回环组）</span>
+                <div class="row">
+                  <label>波特率:
+                    <select id="cfgSerialBaud" onchange="cfgSyncSerialMeta()">
+                      <option>9600</option><option>19200</option><option>38400</option><option>57600</option>
+                      <option selected>115200</option><option>230400</option><option>460800</option><option>921600</option>
+                    </select>
+                  </label>
+                  <label>485电平:
+                    <select id="cfgRs485Level" onchange="cfgSyncSerialMeta()"><option value="0">低(0)</option><option value="1">高(1)</option></select>
+                  </label>
+                  <label>232电平:
+                    <select id="cfgRs232Level" onchange="cfgSyncSerialMeta()"><option value="1">高(1)</option><option value="0">低(0)</option></select>
+                  </label>
+                  <label>控制脚方式:
+                    <select id="cfgSerialGpioMode" onchange="cfgSyncSerialMeta()"><option value="name">引脚名</option><option value="number">内核号</option></select>
+                  </label>
+                  <button class="btn-success btn-sm" onclick="cfgAddRs485Group()">➕ 加485组</button>
+                  <button class="btn-success btn-sm" onclick="cfgAddRs232Group()">➕ 加232组</button>
+                </div>
+              </div>
+              <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px;">RS485 双向对测组：</div>
+              <div style="overflow-x:auto;margin-bottom:10px;">
+                <table>
+                  <thead><tr><th style="width:48px">启用</th><th>组名</th><th>端口 A</th><th>A 控制脚(名 / 号)</th><th>端口 B</th><th>B 控制脚(名 / 号)</th><th style="width:52px">删</th></tr></thead>
+                  <tbody id="cfgRs485TableBody"></tbody>
+                </table>
+              </div>
+              <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px;">RS232 单口自回环组：</div>
+              <div style="overflow-x:auto;">
+                <table>
+                  <thead><tr><th style="width:48px">启用</th><th>组名</th><th>串口设备</th><th>模式控制脚(名 / 号)</th><th style="width:52px">删</th></tr></thead>
+                  <tbody id="cfgRs232TableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 4. SPI / I2C 与 USB / 外设 / ETH 默认参数 -->
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-title"><span>4. SPI & I2C OLED / GMSL 配置</span></div>
+                <div class="sub-strip">
+                  <b style="min-width:36px">SPI</b>
+                  <label><input type="checkbox" id="cfgSpiEnabled" onchange="cfgSyncSpiI2c()"> 启用 SPI</label>
+                  <label><input type="checkbox" id="cfgSpiAutoScan" onchange="cfgSyncSpiI2c()"> 自动扫描</label>
+                  <label>频率(Hz): <input type="number" id="cfgSpiSpeedHz" style="width:96px" onchange="cfgSyncSpiI2c()"></label>
+                  <label style="flex:1;min-width:170px">设备列表: <input type="text" id="cfgSpiDevices" placeholder="/dev/spidev0.0" style="flex:1;min-width:120px" onchange="cfgSyncSpiI2c()"></label>
+                </div>
+                <div class="sub-strip" style="margin-bottom:0;">
+                  <b style="min-width:36px">I2C</b>
+                  <label>OLED地址: <input type="text" id="cfgI2cOledAddr" style="width:66px" onchange="cfgSyncSpiI2c()"></label>
+                  <label>指定总线: <input type="text" id="cfgI2cOledBuses" placeholder="留空全扫" style="width:82px" onchange="cfgSyncSpiI2c()"></label>
+                  <label>显示文字: <input type="text" id="cfgI2cOledText" style="width:110px" onchange="cfgSyncSpiI2c()"></label>
+                  <label><input type="checkbox" id="cfgI2cCheckGmsl" onchange="cfgSyncSpiI2c()"> 校验 GMSL 0x6B</label>
+                  <label>GMSL总线: <input type="text" id="cfgI2cGmslBuses" placeholder="如 2" style="width:66px" onchange="cfgSyncSpiI2c()"></label>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>5. USB 校验标准 / 期望外设 / ETH 默认打流参数</span>
+                  <div class="row">
+                    <span class="nav-badge badge-idle" id="cfgUsbFixedBadge">数量模式</span>
+                    <button class="btn-sm" onclick="switchTab('usb')">🎯 去配置固定USB口 →</button>
+                  </div>
+                </div>
+                <div class="sub-strip">
+                  <label>期望USB3(0不限): <input type="number" id="cfgUsbExpected" min="0" style="width:54px" onchange="cfgSyncUsbPerEth()"></label>
+                  <label>期望USB2(键鼠/盘): <input type="number" id="cfgUsb2Expected" min="0" style="width:54px" onchange="cfgSyncUsbPerEth()"></label>
+                  <label style="flex:1;min-width:140px">排除内部设备: <input type="text" id="cfgUsbIgnore" placeholder="如 RM500, Bluetooth" style="flex:1;min-width:110px" onchange="cfgSyncUsbPerEth()"></label>
+                </div>
+                <div class="sub-strip">
+                  <label><input type="checkbox" id="cfgPerWifi" onchange="cfgSyncUsbPerEth()"> 期望 WiFi</label>
+                  <label><input type="checkbox" id="cfgPerNvme" onchange="cfgSyncUsbPerEth()"> 期望 NVMe</label>
+                  <label><input type="checkbox" id="cfgPer5g" onchange="cfgSyncUsbPerEth()"> 期望 5G</label>
+                  <label>5G关键词: <input type="text" id="cfgPer5gKey" style="width:115px" onchange="cfgSyncUsbPerEth()"></label>
+                </div>
+                <div class="sub-strip" style="margin-bottom:0;">
+                  <b style="min-width:36px">ETH</b>
+                  <label>默认模式:
+                    <select id="cfgEthMode" onchange="cfgSyncUsbPerEth()">
+                      <option value="tcp">TCP 打流</option>
+                      <option value="ping">仅 Ping</option>
+                    </select>
+                  </label>
+                  <label>对端IP: <input type="text" id="cfgEthServerIp" placeholder="留空本机环回" style="width:120px" onchange="cfgSyncUsbPerEth()"></label>
+                  <label>端口: <input type="number" id="cfgEthPort" style="width:66px" onchange="cfgSyncUsbPerEth()"></label>
+                  <label>时长(s): <input type="number" id="cfgEthDur" min="2" style="width:56px" onchange="cfgSyncUsbPerEth()"></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- 6. CAN / CANFD 分组与波特率方案 -->
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-title">
+                  <span>6. CAN / CANFD 测试分组（最多 3 组）</span>
+                  <div class="row">
+                    <label>帧数: <input type="number" id="cfgCanFrameCount" min="1" style="width:58px" onchange="cfgSyncCanMeta()"></label>
+                    <label>超时(s): <input type="number" id="cfgCanTimeout" step="0.1" style="width:58px" onchange="cfgSyncCanMeta()"></label>
+                    <button class="btn-success btn-sm" onclick="cfgAddCanGroup()">➕ 添加分组</button>
+                  </div>
+                </div>
+                <table>
+                  <thead><tr><th style="width:48px">启用</th><th>组名</th><th>端口 A</th><th>端口 B</th><th style="width:48px">删</th></tr></thead>
+                  <tbody id="cfgCanGroupsBody"></tbody>
+                </table>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>7. CAN 波特率方案（经典 CAN & CANFD）</span>
+                  <button class="btn-success btn-sm" onclick="cfgAddCanProfile()">➕ 添加波特率</button>
+                </div>
+                <table>
+                  <thead><tr><th style="width:48px">启用</th><th>名称</th><th style="width:42px">FD</th><th>仲裁段(bps)</th><th>数据段(bps)</th><th style="width:48px">删</th></tr></thead>
+                  <tbody id="cfgCanProfilesBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 高级：紧凑 JSON 源码预览 / 直编（默认折叠，不干扰日常表单操作） -->
+            <details class="card cfg-advanced" id="cfgAdvancedJsonDetails">
+              <summary class="cfg-advanced-summary">
+                <span>🔧 高级：查看 / 直编标准紧凑 JSON 源码（与磁盘 profiles/*.json 完全一致）</span>
+                <span class="text-muted" style="font-size:11.5px;font-weight:400;">点击展开 / 收起</span>
+              </summary>
+              <div class="row mt-12" style="justify-content:flex-end;margin-bottom:8px;">
+                <button class="btn-sm" onclick="refreshConfigJsonEditor()">🔄 同步表单到源码</button>
+                <button class="btn-sm" onclick="copyConfigJson()">📋 复制 JSON</button>
+                <button class="btn-success btn-sm" onclick="applyConfigJsonEditor()">✔ 校验并应用源码修改</button>
+              </div>
+              <textarea id="cfgJsonTextarea" class="mono" rows="16" style="width:100%;line-height:1.48;"></textarea>
+            </details>
+          </div>
+        </section>
+
+        <!-- (1) GPIO 跑马灯 -->
+        <section class="section" id="tab-gpio">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(1) GPIO 跑马灯测试</div>
+              <div class="section-sub">支持 1~8 组 DO/DI 灵活增减；默认形式1（硬件引脚名如 PQ.04 自动映射内核号），可一键切换形式2（直接内核编号）。</div>
+            </div>
+            <div class="row">
+              <div class="seg-group" id="gpioModeSeg">
+                <button class="seg-btn active" data-mode="name" onclick="setGpioMode('name')">形式1: 物理引脚名 (PQ.04)</button>
+                <button class="seg-btn" data-mode="number" onclick="setGpioMode('number')">形式2: 内核编号 (677/300)</button>
+              </div>
+              <button class="btn-primary" onclick="runSingleItem('gpio', false)">▶ 单次跑马灯</button>
+              <button class="btn-warn" onclick="runSingleItem('gpio', true)">🔁 持续跑马灯</button>
+              <button class="btn-sm" onclick="showGpioCatalogModal()">📖 查看系统GPIO映射</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>跑马灯实时状态指示</span>
+              <div class="row">
+                <label>稳定延时(ms): <input type="number" id="gpioSettleMs" value="100" style="width:70px" onchange="syncGpioCfg()"></label>
+                <label>步进延时(ms): <input type="number" id="gpioMarqueeMs" value="200" style="width:70px" onchange="syncGpioCfg()"></label>
+              </div>
+            </div>
+            <div class="led-grid" id="gpioLedGrid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>DI / DO 分组配置（最多 8 组，DOx 输出 -> DIx 回读）</span>
+              <div class="row">
+                <button class="btn-success btn-sm" onclick="addGpioGroup()">➕ 添加一组</button>
+                <button class="btn-danger btn-sm" onclick="removeGpioGroup()">➖ 减少一组</button>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:55px">启用</th>
+                  <th style="width:70px">组号</th>
+                  <th>DO 引脚名 (形式1)</th>
+                  <th>DO 内核号 (形式2)</th>
+                  <th>DI 引脚名 (形式1)</th>
+                  <th>DI 内核号 (形式2)</th>
+                  <th style="width:175px">单组手动调试</th>
+                </tr>
+              </thead>
+              <tbody id="gpioTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- (2) COM 口 RS485 / RS232 -->
+        <section class="section" id="tab-serial">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(2) COM 串口测试 (RS485 差分 / RS232 自回环 / CuteCom)</div>
+              <div class="section-sub">自动识别系统串口；默认 RS485=低电平(0)、RS232=高电平(1)，支持高低电平设置及多组增删。</div>
+            </div>
+            <div class="row">
+              <button class="btn-sm" onclick="scanSerialPorts()">🔄 扫描串口</button>
+              <label>波特率:
+                <select id="serialBaud" onchange="syncSerialCfg()">
+                  <option>9600</option><option>19200</option><option>38400</option><option>57600</option>
+                  <option selected>115200</option><option>230400</option><option>460800</option><option>921600</option>
+                </select>
+              </label>
+              <label>RS485电平:
+                <select id="rs485Level" onchange="syncSerialCfg()"><option value="0" selected>低电平 (0)</option><option value="1">高电平 (1)</option></select>
+              </label>
+              <label>RS232电平:
+                <select id="rs232Level" onchange="syncSerialCfg()"><option value="1" selected>高电平 (1)</option><option value="0">低电平 (0)</option></select>
+              </label>
+              <label>控制脚模式:
+                <select id="serialGpioMode" onchange="syncSerialCfg()"><option value="name">形式1(引脚名)</option><option value="number">形式2(内核号)</option></select>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>系统已识别的串口设备</span></div>
+            <div id="serialPortsChips" class="row"></div>
+          </div>
+
+          <!-- RS485 分组 -->
+          <div class="card">
+            <div class="card-title">
+              <span>RS485 差分双向对测组（COM A ↔ COM B）</span>
+              <div class="row">
+                <button class="btn-success btn-sm" onclick="addRs485Group()">➕ 添加485组</button>
+                <button class="btn-primary btn-sm" onclick="runSingleItem('rs485', false)">▶ 单次测试485</button>
+                <button class="btn-warn btn-sm" onclick="runSingleItem('rs485', true)">🔁 持续测试485</button>
+              </div>
+            </div>
+            <table>
+              <thead><tr><th>启用</th><th>组名</th><th>端口 A</th><th>A 控制脚(名/号)</th><th>端口 B</th><th>B 控制脚(名/号)</th><th>电平控制 / 删除</th></tr></thead>
+              <tbody id="rs485TableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- RS232 自回环分组 -->
+          <div class="card">
+            <div class="card-title">
+              <span>RS232 单口自回环测试组（RX-TX 短接）</span>
+              <div class="row">
+                <button class="btn-success btn-sm" onclick="addRs232Group()">➕ 添加232组</button>
+                <button class="btn-primary btn-sm" onclick="runSingleItem('rs232', false)">▶ 单次测试232</button>
+                <button class="btn-warn btn-sm" onclick="runSingleItem('rs232', true)">🔁 持续测试232</button>
+              </div>
+            </div>
+            <table>
+              <thead><tr><th>启用</th><th>组名</th><th>串口设备</th><th>模式控制脚(名/号)</th><th>电平控制 / 删除</th></tr></thead>
+              <tbody id="rs232TableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- CuteCom 风格手动收发调试 -->
+          <div class="card">
+            <div class="card-title"><span>类 CuteCom 手动串口调试终端</span></div>
+            <div class="row">
+              <label>串口: <select id="cutePort" style="min-width:160px"></select></label>
+              <label>波特率:
+                <select id="cuteBaud"><option>9600</option><option selected>115200</option><option>460800</option><option>921600</option></select>
+              </label>
+              <label><input type="checkbox" id="cuteHex"> HEX收发</label>
+              <label><input type="checkbox" id="cuteCrlf" checked> 追加 \r\n</label>
+              <label>等待(ms): <input type="number" id="cuteWait" value="300" style="width:70px"></label>
+            </div>
+            <div class="row mt-8">
+              <input type="text" id="cuteInput" placeholder="输入要发送的文本或 HEX（如 AA 55 01 02）" style="flex:1;min-width:240px" value="HELLO_JETSON">
+              <button class="btn-primary" onclick="sendCutecom()">发送并读取</button>
+            </div>
+            <pre id="cuteOutput" class="mono mt-8" style="background:var(--code-bg);border:1px solid var(--border);padding:8px;border-radius:6px;min-height:60px;max-height:140px;overflow:auto;color:var(--accent);"></pre>
+          </div>
+        </section>
+
+        <!-- (3) SPI 测试 -->
+        <section class="section" id="tab-spi">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(3) SPI 自动扫描与真实读数测试</div>
+              <div class="section-sub">自动扫描 /dev/spidev*，读取 BME280 芯片ID与温度/湿度/气压真实值，同时支持通用 SPI 原始字节收发。</div>
+            </div>
+            <div class="row">
+              <button class="btn-sm" onclick="scanSpi()">🔄 扫描 /dev/spidev*</button>
+              <button class="btn-primary" onclick="runSingleItem('spi', false)">▶ 单次读取</button>
+              <button class="btn-warn" onclick="runSingleItem('spi', true)">🔁 持续读取</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">
+              <span>当前型号 SPI 配置（按所选机型自动切换）</span>
+              <span id="spiModelBadge" class="nav-badge badge-idle">-</span>
+            </div>
+            <div class="row">
+              <label><input type="checkbox" id="spiEnabledChk" checked onchange="syncSpiCfg()"> 启用本型号 SPI 测试</label>
+              <label><input type="checkbox" id="spiAutoScanChk" checked onchange="syncSpiCfg()"> 自动扫描全部 /dev/spidev*</label>
+              <label>频率(Hz): <input type="number" id="spiSpeedHz" value="2000000" style="width:105px" onchange="syncSpiCfg()"></label>
+              <label style="flex:1;min-width:240px">配置设备列表:
+                <input type="text" id="spiDevicesInput" placeholder="/dev/spidev0.0, /dev/spidev0.1" style="flex:1;min-width:180px" onchange="syncSpiCfg()">
+              </label>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span>已发现 / 已配置的 SPI 设备与 BME280 真实读数</span></div>
+            <table>
+              <thead><tr><th>设备路径</th><th>驱动方式</th><th>Chip ID</th><th>温度 (°C)</th><th>湿度 (%)</th><th>气压 (hPa)</th><th>状态 / 详情</th></tr></thead>
+              <tbody id="spiTableBody"></tbody>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-title"><span>通用 SPI 原始收发 / 寄存器探测</span></div>
+            <div class="row">
+              <label>设备: <select id="spiRawDev" style="min-width:150px"></select></label>
+              <label>频率(Hz): <input type="number" id="spiRawSpeed" value="2000000" style="width:100px"></label>
+              <label>TX HEX: <input type="text" id="spiRawTx" value="D0 00" style="width:160px"></label>
+              <button class="btn-primary btn-sm" onclick="runSpiRaw()">发送并读取</button>
+            </div>
+            <div id="spiRawOut" class="mono mt-8 text-muted"></div>
+          </div>
+        </section>
+
+        <!-- (4) I2C & OLED -->
+        <section class="section" id="tab-i2c">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(4) I2C 全总线扫描 & 0x3C OLED 点亮测试</div>
+              <div class="section-sub">自动扫描全部 /dev/i2c-* 总线，高亮标记 0x3C (OLED) 与 0x6B (GMSL UU)，一键真实点亮屏幕。</div>
+            </div>
+            <div class="row">
+              <button class="btn-sm" onclick="scanI2c()">🔄 扫描全部 I2C 总线</button>
+              <button class="btn-primary" onclick="runSingleItem('i2c', false)">▶ 自动找 0x3C 并点亮</button>
+              <button class="btn-warn" onclick="runSingleItem('i2c', true)">🔁 持续测试</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">
+              <span>当前型号 I2C 配置（按所选机型自动切换）</span>
+              <span id="i2cModelBadge" class="nav-badge badge-idle">-</span>
+            </div>
+            <div class="row">
+              <label>OLED 地址: <input type="text" id="i2cOledAddr" value="0x3C" style="width:72px" onchange="syncI2cCfg()"></label>
+              <label>OLED 指定总线(留空=全扫): <input type="text" id="i2cOledBuses" placeholder="如 7 或 留空全扫" style="width:120px" onchange="syncI2cCfg()"></label>
+              <label>OLED 文字: <input type="text" id="i2cOledText" value="OLED PASS" style="width:130px" onchange="syncI2cCfg()"></label>
+              <label><input type="checkbox" id="i2cCheckGmsl" onchange="syncI2cCfg()"> 校验 GMSL 0x6B(UU)</label>
+              <label>GMSL 总线: <input type="text" id="i2cGmslBuses" placeholder="如 2 或 2,7" style="width:90px" onchange="syncI2cCfg()"></label>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">
+              <span>I2C 总线扫描结果</span>
+            </div>
+            <table>
+              <thead><tr><th style="width:100px">总线</th><th style="width:240px">适配器名称</th><th>在线设备地址 (绿色=0x3C, 黄色=UU)</th><th style="width:120px">操作</th></tr></thead>
+              <tbody id="i2cTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- (5) CAN / CANFD -->
+        <section class="section" id="tab-can">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(5) CAN / CANFD 分组与多波特率测试</div>
+              <div class="section-sub">默认测试 can0 ↔ can1，最多支持 3 组；支持经典 CAN 及 CANFD 仲裁段/数据段多波特率组合测试。</div>
+            </div>
+            <div class="row">
+              <button class="btn-sm" onclick="scanCan()">🔄 刷新 CAN 口</button>
+              <button class="btn-primary" onclick="runSingleItem('can', false)">▶ 单次测试</button>
+              <button class="btn-warn" onclick="runSingleItem('can', true)">🔁 持续收发测试</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>系统已识别的 CAN 接口</span></div>
+            <div id="canInterfacesBox" class="row"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-title">
+                <span>CAN 测试分组（最多 3 组）</span>
+                <button class="btn-success btn-sm" onclick="addCanGroup()">➕ 添加分组</button>
+              </div>
+              <table>
+                <thead><tr><th>启用</th><th>组名</th><th>端口 A</th><th>端口 B</th><th>删</th></tr></thead>
+                <tbody id="canGroupsBody"></tbody>
+              </table>
+              <div class="row mt-8">
+                <label>每方向帧数: <input type="number" id="canFrameCount" value="10" min="1" style="width:70px" onchange="syncCanCfg()"></label>
+                <label>超时(s): <input type="number" id="canTimeout" value="1.0" step="0.1" style="width:70px" onchange="syncCanCfg()"></label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>波特率方案（经典 CAN & CANFD 仲裁/数据段）</span>
+                <button class="btn-success btn-sm" onclick="addCanProfile()">➕ 添加波特率</button>
+              </div>
+              <table>
+                <thead><tr><th>启用</th><th>名称</th><th>FD</th><th>仲裁段(bps)</th><th>数据段(bps)</th><th>删</th></tr></thead>
+                <tbody id="canProfilesBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>CAN 最新测试结果</span></div>
+            <table>
+              <thead><tr><th>波特率方案</th><th>分组</th><th>状态</th><th>收发详情与延迟</th></tr></thead>
+              <tbody id="canResultBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- (6) 压力测试 & 嵌入式 jtop 实时性能监控（三段式融合布局） -->
+        <section class="section" id="tab-stress">
+          <div class="section-header">
+            <div>
+              <div class="section-title">🔥 (6) 压力测试 & 实时性能监控（集成 jtop）</div>
+              <div class="section-sub">内置 matrixMulCUBLAS-thor / matrixMulCUBLAS 双 GPU 压测程序 + CPU 全核满载 + D435/GMSL 相机测试，实时监测各核负载、频率、电压、电流、功耗与温度。</div>
+            </div>
+            <div class="row">
+              <label><input type="checkbox" id="jtopAutoPoll" checked> 实时监控刷新 (1.5s)</label>
+              <button class="btn-ghost btn-sm" onclick="refreshStressAndJtop()">🔄 立即刷新</button>
+              <button class="btn-danger btn-sm" onclick="stopStress('all')">⏹ 停止全部压测</button>
+            </div>
+          </div>
+
+          <!-- 第 1 区：左 7 压测控制 / 右 5 相机与运行进程 -->
+          <div class="grid-12">
+            <div class="col-7 card" style="margin-bottom:0;">
+              <div class="card-title">
+                <span>⚡ CPU & GPU 烤机压测控制</span>
+                <span class="text-muted" style="font-weight:400">自动识别: <b id="stressCpuCores" style="color:var(--accent)">-</b></span>
+              </div>
+
+              <!-- CPU 满载行 -->
+              <div class="sub-strip">
+                <b style="min-width:68px">CPU 压测</b>
+                <label>核数(0=全核): <input type="number" id="stressWorkers" value="0" min="0" style="width:62px"></label>
+                <label>时长(s,0=持续): <input type="number" id="stressDuration" value="0" min="0" style="width:70px"></label>
+                <div class="row" style="margin-left:auto;">
+                  <button class="btn-primary btn-sm" onclick="startCpuStress()">启动 CPU 满载</button>
+                  <button class="btn-ghost btn-sm" onclick="stopStress('cpu_stress')">停 CPU</button>
+                </div>
+              </div>
+
+              <!-- GPU 内置程序选择行 -->
+              <div class="sub-strip">
+                <b style="min-width:68px">GPU 压测</b>
+                <select id="gpuStressSelect" style="flex:1;min-width:210px" onchange="onGpuStressSelectChange()">
+                  <option value="matrixMulCUBLAS-thor">内置: matrixMulCUBLAS-thor (AGX Thor 推荐)</option>
+                  <option value="matrixMulCUBLAS">内置: matrixMulCUBLAS (Orin / Xavier 通用)</option>
+                  <option value="__custom__">自定义外部脚本 (.sh / .py)</option>
+                </select>
+                <label><input type="checkbox" id="gpuLoopChk" checked> 循环烤机</label>
+                <div class="row" style="margin-left:auto;">
+                  <button class="btn-primary btn-sm" onclick="startGpuStress()">启动 GPU 压测</button>
+                  <button class="btn-ghost btn-sm" onclick="stopStress('gpu_stress')">停 GPU</button>
+                </div>
+              </div>
+
+              <!-- 可选外部自定义脚本行（仅选自定义时展开） -->
+              <div id="customScriptRow" class="sub-strip" style="display:none;">
+                <input type="text" id="customStressPath" placeholder="选择自定义本地压测脚本 (.sh / .py)" style="flex:1;min-width:180px">
+                <button class="btn-ghost btn-sm" onclick="openFileBrowser('customStressPath')">📂 浏览</button>
+                <label><input type="checkbox" id="customStressTerm"> 终端运行</label>
+                <button class="btn-primary btn-sm" onclick="runStressScript('custom_script', 'customStressPath', document.getElementById('customStressTerm').checked)">▶ 执行</button>
+                <button class="btn-ghost btn-sm" onclick="stopStress('custom_script')">停</button>
+              </div>
+
+              <!-- 组合快捷操作栏 -->
+              <div class="row" style="justify-content:space-between;margin-top:10px;">
+                <div class="row">
+                  <button class="btn-warn" onclick="startDualStress()">🔥 一键 CPU + GPU 满载双烤</button>
+                  <button class="btn-danger" onclick="stopStress('all')">⏹ 停止全部压测</button>
+                </div>
+                <span class="mono text-muted" id="stressElapsedHint">状态: 待机</span>
+              </div>
+            </div>
+
+            <div class="col-5 card" style="margin-bottom:0;display:flex;flex-direction:column;gap:10px;">
+              <div class="card-title" style="margin-bottom:0;">
+                <span>📷 D435 & GMSL 相机测试</span>
+                <span class="mono text-muted" style="font-size:11px;font-weight:400" id="videoDevicesBox">视频节点: -</span>
+              </div>
+
+              <div class="row">
+                <select id="d435ModeSelect" style="flex:1;min-width:185px" onchange="onD435ModeChange()" title="自动模式：直接全屏2D自适应排版并自动开启 Stereo + RGB 最高分辨率/帧率；原版模式：打开官方 realsense-viewer 手动开流">
+                  <option value="auto" selected>🚀 自动模式 (全屏2D · 自动开 Stereo+RGB 最高规格)</option>
+                  <option value="viewer">🔧 原版 realsense-viewer (手动开流 · 预设全屏2D)</option>
+                </select>
+                <button class="btn-primary btn-sm" onclick="launchD435()">📷 启动 D435</button>
+                <button class="btn-ghost btn-sm" onclick="stopStress('d435')">停</button>
+              </div>
+              <div class="row" id="d435AutoOpts" style="font-size:11.5px;">
+                <label>规格策略:
+                  <select id="d435PrioritySelect">
+                    <option value="resolution" selected>最高分辨率优先</option>
+                    <option value="fps">最高帧率优先</option>
+                  </select>
+                </label>
+                <label><input type="checkbox" id="d435EnableIr"> 同时开红外(IR)</label>
+                <label><input type="checkbox" id="d435FullscreenChk" checked> 默认全屏</label>
+                <span id="d435StatusText" class="text-muted" style="font-size:11.5px;margin-left:auto;"></span>
+              </div>
+
+              <div class="row">
+                <input type="text" id="gmslScriptPath" placeholder="选择 GMSL 测试 .sh 脚本路径" style="flex:1;min-width:140px">
+                <button class="btn-ghost btn-sm" onclick="openFileBrowser('gmslScriptPath')">📂</button>
+                <button class="btn-success btn-sm" onclick="runStressScript('gmsl_script', 'gmslScriptPath', true)">▶ 运行 GMSL</button>
+              </div>
+
+              <div class="sub-strip" style="flex-direction:column;align-items:stretch;margin-bottom:0;flex:1;">
+                <div class="text-muted" style="font-size:11.5px;font-weight:600;">当前运行中进程:</div>
+                <div id="stressTasksCompact" class="mono text-muted" style="font-size:11.5px;line-height:1.6;">暂无运行中的压测或相机进程</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 第 2 区：4 格核心实时 KPI 仪表带 -->
+          <div class="grid-4" style="margin-bottom:14px;">
+            <div class="kpi">
+              <div class="kpi-label">CPU 总利用率 / 均频</div>
+              <div class="row" style="justify-content:space-between;align-items:baseline;">
+                <span class="kpi-val mono" id="jtKpiCpu">-</span>
+                <span class="mono text-muted" style="font-size:11.5px" id="jtKpiCpuSub">-</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" id="jtBarCpu" style="width:0%"></div></div>
+            </div>
+
+            <div class="kpi">
+              <div class="kpi-label">GPU 负载 / 频率 / 温度</div>
+              <div class="row" style="justify-content:space-between;align-items:baseline;">
+                <span class="kpi-val mono" id="jtKpiGpu">-</span>
+                <span class="mono text-muted" style="font-size:11.5px" id="jtKpiGpuSub">-</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" id="jtBarGpu" style="width:0%"></div></div>
+            </div>
+
+            <div class="kpi">
+              <div class="kpi-label">内存 RAM / Swap</div>
+              <div class="row" style="justify-content:space-between;align-items:baseline;">
+                <span class="kpi-val mono" id="jtKpiRam">-</span>
+                <span class="mono text-muted" style="font-size:11.5px" id="jtKpiRamSub">-</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" id="jtBarRam" style="width:0%"></div></div>
+            </div>
+
+            <div class="kpi">
+              <div class="kpi-label">整机功耗 / 模式 / 风扇</div>
+              <div class="row" style="justify-content:space-between;align-items:baseline;">
+                <span class="kpi-val mono text-pass" id="jtKpiPwr">-</span>
+                <span class="mono text-muted" style="font-size:11.5px" id="jtKpiPwrSub">-</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" id="jtBarPwr" style="width:0%;background:var(--green)"></div></div>
+            </div>
+          </div>
+
+          <!-- 第 3 区：左 7 CPU各核网格+温区药丸 / 右 5 INA3221 电压电流功耗表 -->
+          <div class="grid-12" style="margin-bottom:0;">
+            <div class="col-7 card" style="margin-bottom:0;">
+              <div class="card-title">
+                <span>📊 CPU 各核心实时负载 & 频率</span>
+                <span class="mono text-muted" style="font-weight:400;font-size:11.5px" id="jtopLoadText">Load: -</span>
+              </div>
+              <div class="core-grid" id="jtopCpuCoresGrid"></div>
+
+              <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+                <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+                  <span class="text-muted" style="font-weight:600;font-size:12px;">🌡 关键温度传感器 (thermal_zone)</span>
+                  <div id="jtopFansBox" class="row"></div>
+                </div>
+                <div id="jtopThermalPills" class="row" style="gap:6px;"></div>
+              </div>
+            </div>
+
+            <div class="col-5 card" style="margin-bottom:0;">
+              <div class="card-title">
+                <span>🔋 电压 / 电流 / 功耗实时监控 (INA3221)</span>
+                <span class="text-muted" style="font-weight:400;font-size:11.5px" id="jtopRailCount">-</span>
+              </div>
+              <div style="max-height:320px;overflow-y:auto;">
+                <table>
+                  <thead><tr><th>电源轨通道</th><th style="text-align:right">电压 (V)</th><th style="text-align:right">电流 (mA)</th><th style="text-align:right">功耗 (W)</th></tr></thead>
+                  <tbody id="jtopPowerBody" class="mono"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- (9) USB 实时监控与固定物理口校验 -->
+        <section class="section" id="tab-usb">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(9) USB 接口实时识别、固定物理口校验 & 热插拔监控</div>
+              <div class="section-sub">按 Linux 内核物理拓扑路径（如 2-2.1）精准锁定板载 Hub 转出的固定对外口并隔离内部 5G/蓝牙；支持「固定口逐口校验」与「数量兜底校验」双模式，同时保留热插拔监控。</div>
+            </div>
+            <div class="row">
+              <label><input type="checkbox" id="usbAutoPoll" checked> 实时刷新(1.5s)</label>
+              <label>期望USB3: <input type="number" id="usbExpectedCnt" value="0" min="0" style="width:56px" onchange="syncUsbCfg()"></label>
+              <label>期望USB2(键鼠/盘): <input type="number" id="usbExpected2Cnt" value="0" min="0" style="width:56px" onchange="syncUsbCfg()"></label>
+              <button class="btn-success btn-sm" onclick="openUsbCaptureModal()" title="将面板所有待测口插满设备后点击，一键抓取物理口路径到当前型号配置">🎯 一键抓取固定口</button>
+              <button class="btn-sm" onclick="refreshUsb()">🔄 刷新</button>
+              <button class="btn-primary btn-sm" onclick="runSingleItem('usb', false)">✔ 执行产测校验</button>
+            </div>
+          </div>
+
+          <div class="grid-4" id="usbKpis" style="margin-bottom:12px;"></div>
+
+          <div class="card" style="border-color:rgba(56,189,248,0.35);">
+            <div class="card-title">
+              <div class="row">
+                <span>🎯 固定物理 USB 口逐口校验配置</span>
+                <span class="nav-badge badge-idle" id="usbModeBadge">数量兜底模式</span>
+              </div>
+              <div class="row">
+                <button class="btn-success btn-sm" onclick="openUsbCaptureModal()">🎯 一键抓取当前外接口</button>
+                <button class="btn-sm" onclick="usbAddPortRow()">➕ 手动加口</button>
+                <button class="btn-sm" onclick="usbClearPorts()" title="清空固定口列表，切回按总数校验">🧹 清空(改用数量模式)</button>
+                <button class="btn-primary btn-sm" onclick="saveCurrentProfile()">💾 保存到型号</button>
+              </div>
+            </div>
+            <div class="text-muted" style="font-size:11.5px;margin-bottom:8px;">
+              用法：样机插满面板对外口 → 点「🎯 一键抓取当前外接口」勾选掉内部模块并设置各口要求（USB3.0+ ≥5000M 或 USB2.0 兼容键鼠/U盘）→ 点「💾 保存到型号」。若下方列表为空，则自动按顶部「期望USB3 / 期望USB2」数量兜底校验。
+            </div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:44px">启用</th>
+                    <th style="width:110px">端口名称</th>
+                    <th style="width:105px">主物理路径</th>
+                    <th style="width:105px">伴生2.0/3.0路径</th>
+                    <th style="width:175px">校验协议要求</th>
+                    <th>当前实时识别状态</th>
+                    <th style="width:46px">删</th>
+                  </tr>
+                </thead>
+                <tbody id="usbFixedPortsBody"></tbody>
+              </table>
+            </div>
+            <div class="row mt-8">
+              <label style="flex:1;min-width:260px;">数量模式排除内部设备关键词（逗号分隔，如 RM500, Bluetooth）:
+                <input type="text" id="usbIgnoreKeywords" placeholder="例如 RM500, Quectel, Bluetooth" style="flex:1;min-width:200px" onchange="syncUsbCfg()">
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>当前在线 USB 设备（按真实物理拓扑路径展示，拔出自动消失）</span></div>
+            <table>
+              <thead><tr><th>物理路径 (Port Path)</th><th>控制器</th><th>VID:PID</th><th>设备描述</th><th>类别/驱动</th><th>协议与速率</th></tr></thead>
+              <tbody id="usbDevicesBody"></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>热插拔事件历史记录</span>
+              <button class="btn-sm" onclick="clearUsbHistory()">清空记录</button>
+            </div>
+            <table>
+              <thead><tr><th>时间</th><th>事件</th><th>位置</th><th>设备描述</th><th>速率</th></tr></thead>
+              <tbody id="usbHistoryBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- (10) 扬声器 / 音频 -->
+        <section class="section" id="tab-audio">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(10) 扬声器 / 声卡音频测试</div>
+              <div class="section-sub">查询 Jetson ALSA 声卡与 PipeWire/PulseAudio 输出设备，支持内置/自选音源播放、查看当前调用设备与进程、实时调音量。</div>
+            </div>
+            <div class="row">
+              <button class="btn-sm" onclick="refreshAudio()">🔄 刷新声卡</button>
+              <button class="btn-success" onclick="playAudio()">▶ 播放测试音频</button>
+              <button class="btn-danger" onclick="stopAudio()">⏹ 停止播放</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-title"><span>播放控制 & 音量调节</span></div>
+              <div class="row">
+                <label>输出设备 (Sink): <select id="audioSinkSelect" style="min-width:220px"></select></label>
+                <label>或指定 ALSA 硬件: <select id="audioAlsaSelect" style="min-width:180px"></select></label>
+              </div>
+              <div class="row mt-12">
+                <input type="text" id="audioFilePath" placeholder="留空使用内置测试音 (assets/test_tone.wav)" style="flex:1" onchange="syncAudioCfg()">
+                <button class="btn-sm" onclick="openFileBrowser('audioFilePath')">📂 选择音源</button>
+              </div>
+              <div class="row mt-12">
+                <label style="flex:1">音量: <input type="range" id="audioVolumeSlider" min="0" max="150" value="80" style="width:200px" oninput="document.getElementById('audioVolText').textContent=this.value+'%'" onchange="applyAudioVolume()">
+                  <b id="audioVolText">80%</b>
+                </label>
+                <button class="btn-sm" onclick="toggleAudioMute()">🔇 静音切换</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>当前运行的播放程序与声卡状态</span></div>
+              <div id="audioActiveBox" class="mono" style="line-height:1.8;">未在播放</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>系统检测到的 ALSA 硬件播放声卡 (aplay -l)</span></div>
+            <table>
+              <thead><tr><th>Card</th><th>声卡名称</th><th>Device</th><th>设备名</th><th>ALSA 标识</th></tr></thead>
+              <tbody id="alsaCardsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- (11) ETH 网口 & iperf3 -->
+        <section class="section" id="tab-ethernet">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(11) ETH 网口检测 & iperf3 单口/多口并发打流</div>
+              <div class="section-sub">自动识别全部有线网口（含 mgbe*/eth*/enp*），显示 Link 与速率，支持 Ping 及与 Windows/Linux 双向 iperf3 压测。</div>
+            </div>
+            <div class="row">
+              <button class="btn-sm" onclick="refreshEthernet()">🔄 刷新网口</button>
+              <button class="btn-primary" onclick="runSingleItem('ethernet', false, { ethMode: 'ping' })">▶ 全口 Ping 检测</button>
+              <button class="btn-warn" onclick="runSingleItem('ethernet', true, { ethMode: 'ping' })">🔁 持续 Ping 检测</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>已检测到的以太网口（勾选参与并发 iperf3 打流）</span>
+              <div class="row">
+                <label>Ping 目标: <input type="text" id="ethPingTarget" value="223.5.5.5" style="width:130px" onchange="syncEthCfg()"></label>
+                <label>次数: <input type="number" id="ethPingCount" value="5" min="1" style="width:60px" onchange="syncEthCfg()"></label>
+              </div>
+            </div>
+            <table>
+              <thead><tr><th style="width:45px">打流</th><th>网口</th><th>Link</th><th>速率/双工</th><th>IP 地址</th><th>MAC / 驱动</th><th>独立打流对端 IP:端口</th><th>单口操作</th></tr></thead>
+              <tbody id="ethTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-title"><span>Jetson 作为 iperf3 客户端 (单口/多口同时并发打流)</span></div>
+              <div class="row">
+                <label>默认对端IP: <input type="text" id="iperfServerIp" value="10.10.1.89" style="width:130px" onchange="syncEthCfg()"></label>
+                <label>端口: <input type="number" id="iperfPort" value="5201" style="width:72px" onchange="syncEthCfg()"></label>
+                <label>时长(s): <input type="number" id="iperfDur" value="10" style="width:64px" onchange="syncEthCfg()"></label>
+                <label>并发流(-P): <input type="number" id="iperfParallel" value="4" style="width:55px" onchange="syncEthCfg()"></label>
+              </div>
+              <div class="row mt-8">
+                <label>协议: <select id="iperfProto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+                <label>方向: <select id="iperfDir"><option value="tx">上传 (Jetson→对端)</option><option value="rx">下载 (-R 对端→Jetson)</option><option value="bidir">双向 (--bidir)</option></select></label>
+                <button class="btn-success" onclick="runSelectedEthIperf()">🚀 启动勾选网口并发打流</button>
+              </div>
+              <div id="iperfClientResults" class="mt-12"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>Jetson 作为 iperf3 服务端 (供 Windows/Linux 打入)</span></div>
+              <div class="row">
+                <label>绑定IP(空=全部): <input type="text" id="srvBindIp" placeholder="如 10.10.3.254" style="width:135px"></label>
+                <label>端口: <input type="number" id="srvPort" value="5201" style="width:72px"></label>
+                <button class="btn-primary btn-sm" onclick="startIperfServer()">▶ 启动服务端</button>
+                <button class="btn-danger btn-sm" onclick="stopIperfServer('all')">⏹ 全部停止</button>
+              </div>
+              <div id="iperfServerList" class="mt-12 text-muted">暂无运行中的 iperf3 服务端</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- (12) WiFi 连通 & 打流 -->
+        <section class="section" id="tab-wifi">
+          <div class="section-header">
+            <div>
+              <div class="section-title">(12) WiFi 连接、Ping 与 iperf3 打流测试</div>
+              <div class="section-sub">支持热点扫描、nmcli 自动连接、Ping 连通性测试及 WiFi 吞吐打流（支持单次和持续循环）。</div>
+            </div>
+            <div class="row">
+              <button class="btn-sm" onclick="refreshWifi()">🔄 刷新状态</button>
+              <button class="btn-sm" onclick="scanWifi()">📡 扫描热点</button>
+              <button class="btn-primary" onclick="runSingleItem('wifi', false)">▶ 单次连通测试</button>
+              <button class="btn-warn" onclick="runSingleItem('wifi', true)">🔁 持续连通测试</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-title"><span>当前 WiFi 状态 & 连接配置</span></div>
+              <div id="wifiStatusBox" class="mono" style="margin-bottom:10px;">加载中...</div>
+              <div class="row">
+                <label>SSID: <input type="text" id="wifiSsid" value="MscapeTest" style="width:140px" onchange="syncWifiCfg()"></label>
+                <label>密码: <input type="password" id="wifiPass" value="test@123" style="width:120px" onchange="syncWifiCfg()"></label>
+                <button class="btn-success btn-sm" onclick="connectWifiNow()">🔗 连接 WiFi</button>
+              </div>
+              <div class="row mt-8">
+                <label>Ping 目标: <input type="text" id="wifiPingTarget" value="www.baidu.com" style="width:150px" onchange="syncWifiCfg()"></label>
+                <button class="btn-primary btn-sm" onclick="pingWifiNow()">Ping 测试</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>WiFi iperf3 打流测试</span></div>
+              <div class="row">
+                <label>服务端 IP: <input type="text" id="wifiIperfIp" value="10.10.1.89" style="width:130px" onchange="syncWifiCfg()"></label>
+                <label>端口: <input type="number" id="wifiIperfPort" value="5201" style="width:72px" onchange="syncWifiCfg()"></label>
+                <label>时长(s): <input type="number" id="wifiIperfDur" value="10" style="width:65px" onchange="syncWifiCfg()"></label>
+              </div>
+              <div class="row mt-12">
+                <button class="btn-success" onclick="runWifiIperf(false)">🚀 WiFi 上传打流</button>
+                <button class="btn-primary" onclick="runWifiIperf(true)">⬇ WiFi 下载打流 (-R)</button>
+              </div>
+              <div id="wifiIperfResult" class="mt-12 mono text-muted"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>周边扫描到的 WiFi 热点（点击快速填入 SSID）</span></div>
+            <table>
+              <thead><tr><th>状态</th><th>SSID</th><th>信号(%)</th><th>加密</th><th>频段</th><th>操作</th></tr></thead>
+              <tbody id="wifiScanBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 🩺 智能内核日志诊断 (dmesg -w) -->
+        <section class="section" id="tab-dmesg">
+          <div class="section-header">
+            <div>
+              <div class="section-title">🩺 内核日志实时诊断（类 dmesg -w · 智能提取重要信息）</div>
+              <div class="section-sub">自动过滤海量常规启动噪音，默认高亮提取内核严重错误、驱动失败、USB 掉线/过流、PCIe/网卡/WiFi 链路异常、I2C/CAN/NVMe 报错。</div>
+            </div>
+            <div class="row">
+              <label><input type="checkbox" id="dmesgAutoPoll" checked> 实时跟踪 (-w)</label>
+              <button class="btn-sm" onclick="exportDmesgLog()">⬇ 导出当前日志</button>
+              <button class="btn-sm" onclick="clearDmesgView()">清屏</button>
+            </div>
+          </div>
+
+          <div class="grid-4" id="dmesgCountKpis" style="margin-bottom:12px;"></div>
+
+          <div class="card">
+            <div class="row" style="margin-bottom:10px;">
+              <label><input type="checkbox" id="dmesgOnlyImportant" checked onchange="reloadDmesgFull()"> <b>仅看重点告警与硬件事件（推荐）</b></label>
+              <label>硬件分类:
+                <select id="dmesgCatFilter" onchange="reloadDmesgFull()">
+                  <option value="all">全部硬件</option>
+                  <option value="usb">🔌 USB / Type-C</option>
+                  <option value="net">🌐 网卡 / WiFi / PCIe</option>
+                  <option value="storage">💾 NVMe / 存储 / 5G</option>
+                  <option value="bus">⚙️ I2C / SPI / CAN / 串口 / GPIO</option>
+                  <option value="camera">📷 相机 / GMSL / GPU</option>
+                  <option value="power">⚡ 温控 / 供电 / OOM</option>
+                </select>
+              </label>
+              <label>级别:
+                <select id="dmesgSevFilter" onchange="reloadDmesgFull()">
+                  <option value="all">全部重点级别</option>
+                  <option value="ERR">🔴 仅严重错误 (ERR)</option>
+                  <option value="WARN">🟡 警告 (WARN)</option>
+                  <option value="EVENT">🔵 硬件插拔/链路事件</option>
+                </select>
+              </label>
+              <input type="text" id="dmesgSearchInput" placeholder="关键字搜索 (如 wifi / nvme / i2c / usb)..." style="flex:1;min-width:180px" oninput="reloadDmesgFull()">
+              <label><input type="checkbox" id="dmesgAutoScroll" checked> 自动滚底</label>
+            </div>
+            <div class="dmesg-console" id="dmesgConsole"></div>
+          </div>
+        </section>
+
+        <!-- 🔎 PCIe & USB 链路与驱动拓扑 (lspci & lsusb) -->
+        <section class="section" id="tab-topology">
+          <div class="section-header">
+            <div>
+              <div class="section-title">🔎 PCIe & USB 链路与驱动诊断（lspci & lsusb 深度解析）</div>
+              <div class="section-sub">直观查看 WiFi、以太网卡、NVMe、5G、蓝牙等模块的物理总线位置、驱动绑定状态、PCIe 实际协商链路（是否降速）与系统设备节点。</div>
+            </div>
+            <div class="row">
+              <div class="seg-group" id="topoFilterSeg">
+                <button class="seg-btn active" onclick="setTopoFilter('all', this)">全部设备</button>
+                <button class="seg-btn" onclick="setTopoFilter('net', this)">WiFi / 网卡</button>
+                <button class="seg-btn" onclick="setTopoFilter('modem_bt', this)">5G / 蓝牙</button>
+                <button class="seg-btn" onclick="setTopoFilter('storage', this)">NVMe / 存储</button>
+                <button class="seg-btn" onclick="setTopoFilter('issue', this)">⚠ 仅看异常</button>
+              </div>
+              <button class="btn-primary btn-sm" onclick="refreshTopology()">🔄 重新扫描链路与驱动</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>PCIe 总线设备、链路速率/宽度与驱动绑定 (lspci -vvnnk)</span></div>
+            <table>
+              <thead>
+                <tr>
+                  <th>总线位置 (BDF)</th>
+                  <th>类别</th>
+                  <th>设备型号 (VID:DID)</th>
+                  <th>内核驱动</th>
+                  <th>能力 → 实际协商链路</th>
+                  <th>关联系统节点</th>
+                </tr>
+              </thead>
+              <tbody id="topoPciBody"></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>USB 总线拓扑位置、驱动与关联节点 (lsusb + lsusb -t)</span></div>
+            <table>
+              <thead>
+                <tr>
+                  <th>物理位置 (Sysfs/Bus)</th>
+                  <th>类别</th>
+                  <th>VID:PID & 厂商型号</th>
+                  <th>接口驱动绑定</th>
+                  <th>速率 / 最大电流</th>
+                  <th>关联设备节点</th>
+                </tr>
+              </thead>
+              <tbody id="topoUsbBody"></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>原始命令输出对照 (lspci -nnk / lsusb -t)</span>
+              <button class="btn-sm" onclick="const b=document.getElementById('topoRawBox');b.style.display=b.style.display==='none'?'grid':'none'">展开 / 收起原始输出</button>
+            </div>
+            <div id="topoRawBox" class="grid-2" style="display:none;">
+              <pre id="rawLspciPre" class="mono" style="background:var(--code-bg);border:1px solid var(--border);padding:8px;border-radius:6px;max-height:260px;overflow:auto;font-size:11px;"></pre>
+              <pre id="rawLsusbPre" class="mono" style="background:var(--code-bg);border:1px solid var(--border);padding:8px;border-radius:6px;max-height:260px;overflow:auto;font-size:11px;"></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- 离线环境安装与在线更新中心 -->
+        <section class="section" id="tab-env">
+          <div class="section-header">
+            <div>
+              <div class="section-title">🧰 离线环境一键安装 & 联网更新中心 (Update)</div>
+              <div class="section-sub">默认纯离线运行：将上位机拷入 Jetson 后直接点击一键离线安装测试环境即可测试；若设备已联网，可一键获取测试环境更新或拉取上位机新版本。</div>
+            </div>
+            <div class="row">
+              <button class="btn-primary btn-sm" onclick="refreshEnvStatus(true)">🔄 重新体检与检测网络</button>
+              <button class="btn-warn btn-sm" onclick="restartTesterServer()">♻ 重启上位机服务</button>
+            </div>
+          </div>
+
+          <div class="grid-4" id="envKpis" style="margin-bottom:12px;"></div>
+
+          <div id="envTaskBanner" class="card" style="display:none;border-color:var(--amber);">
+            <div class="row" style="justify-content:space-between;">
+              <b id="envTaskMsg">正在执行任务...</b>
+              <span class="mono" id="envTaskPct">0%</span>
+            </div>
+            <div style="height:8px;background:var(--track-bg);border-radius:4px;margin-top:8px;overflow:hidden;">
+              <div id="envTaskBar" style="height:100%;width:0%;background:var(--accent);transition:width 0.3s;"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <!-- 左侧：纯离线测试环境安装 & 制作离线包 -->
+            <div class="card">
+              <div class="card-title"><span>📦 离线测试环境部署（无需联网）</span></div>
+              <div class="row">
+                <label>选择本地离线包:
+                  <select id="offlineBundleSelect" style="min-width:210px"></select>
+                </label>
+                <button class="btn-success" onclick="installOfflineEnv()">⚡ 一键离线安装测试环境</button>
+              </div>
+              <div class="text-muted mt-8" id="offlineBundleInfo">检测本地 offline_packages/ 目录中...</div>
+              <hr style="border:none;border-top:1px solid var(--border);margin:12px 0;">
+              <div class="row">
+                <button class="btn-primary btn-sm" onclick="collectOfflinePkgs()">📥 在当前联网机采集制作离线包</button>
+                <span class="text-muted" style="font-size:11.5px">（新适配 Ubuntu/JetPack 版本时，联网点一次即可生成对应离线 .deb 包）</span>
+              </div>
+            </div>
+
+            <!-- 右侧：联网更新（环境 Update + 上位机软件 Update） -->
+            <div class="card">
+              <div class="card-title"><span>🌐 联网获取 Update / 离线升级上位机</span></div>
+              <div class="row">
+                <button class="btn-primary btn-sm" onclick="updateOnlineEnv()">⬆ 联网更新系统测试依赖 (apt)</button>
+                <button class="btn-success btn-sm" onclick="checkAppUpdate()">🔍 联网检查上位机更新</button>
+                <button class="btn-warn btn-sm" id="btnApplyOnlineUpdate" onclick="applyOnlineUpdate()" style="display:none">🚀 立即拉取更新</button>
+              </div>
+              <div class="row mt-8">
+                <label>更新方式:
+                  <select id="updMode" style="width:95px">
+                    <option value="http">HTTP 清单</option>
+                    <option value="git">Git 仓库</option>
+                  </select>
+                </label>
+                <input type="text" id="updManifestUrl" placeholder="在线更新清单 URL (如 http://服务器/jft/version.json)" style="flex:1;min-width:200px">
+                <button class="btn-sm" onclick="saveUpdateCfg()">保存源</button>
+              </div>
+              <div id="updateCheckResult" class="mono mt-8 text-muted" style="font-size:11.5px"></div>
+              <hr style="border:none;border-top:1px solid var(--border);margin:10px 0;">
+              <div class="row">
+                <input type="text" id="localUpdateTar" placeholder="离线升级：选择新版本 .tar.gz 压缩包路径" style="flex:1">
+                <button class="btn-sm" onclick="openFileBrowser('localUpdateTar')">📂 浏览</button>
+                <button class="btn-warn btn-sm" onclick="applyLocalTarUpdate()">📦 离线包升级上位机</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>🎨 品牌 Logo 与上位机名称自定义（实时生效，打包 .deb 自动保留）</span></div>
+            <div class="row">
+              <label>主标题: <input type="text" id="brandEditTitle" value="Jetson 产测上位机" style="width:180px"></label>
+              <label>副标题(留空可隐藏): <input type="text" id="brandEditSub" value="自动化量产测试系统" style="width:180px"></label>
+              <label>底部团队/公司名: <input type="text" id="brandEditCompany" value="Mscape Test Suite" style="width:170px"></label>
+              <label><input type="checkbox" id="brandEditShowLogo" checked> 显示 Logo</label>
+              <button class="btn-primary btn-sm" onclick="saveBrandingText()">💾 保存名称设置</button>
+            </div>
+            <div class="row mt-12">
+              <input type="file" id="brandLogoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp" style="display:none" onchange="uploadBrandLogo(this)">
+              <button class="btn-success btn-sm" onclick="document.getElementById('brandLogoFile').click()">🖼 上传替换 Logo 图片 (PNG/SVG/JPG)</button>
+              <span class="text-muted" style="font-size:11.5px">建议透明底 PNG 或 SVG，自动显示在顶部左上角并同步为网页图标</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>12 项产测环境依赖体检明细</span></div>
+            <table>
+              <thead><tr><th>依赖项</th><th>对应测试模块</th><th>状态</th><th>详情 / 兜底方案</th></tr></thead>
+              <tbody id="envChecksBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 历史报告与日志 -->
+        <section class="section" id="tab-reports">
+          <div class="section-header">
+            <div>
+              <div class="section-title">历史测试报告 & 黑匣子崩溃取证 (logs/)</div>
+              <div class="section-sub">支持突然掉电/过温重启前 2 秒级同步落盘黑匣子、硬件复位原因与上次开机内核日志 (journalctl -b -1) 追踪。</div>
+            </div>
+            <div class="row">
+              <button class="btn-warn btn-sm" onclick="triggerCrashForensics()">🔎 立即采集重启/崩溃取证</button>
+              <button class="btn-primary btn-sm" onclick="refreshReports()">🔄 刷新全部</button>
+            </div>
+          </div>
+
+          <!-- 断电/重启黑匣子与崩溃取证面板 -->
+          <div class="card" style="border-color:rgba(56,189,248,0.4);">
+            <div class="card-title">
+              <span>🖤 断电 / 异常重启黑匣子监控 & 崩溃取证</span>
+              <div class="row">
+                <span class="nav-badge badge-pass" id="bbRecBadge">黑匣子记录中 (每2s同步fsync)</span>
+                <button class="btn-sm" id="btnEnableJournal" style="display:none" onclick="enablePersistentJournal()">💾 开启系统持久化日志</button>
+              </div>
+            </div>
+            <div class="grid-4" id="blackboxKpis" style="margin-bottom:10px;"></div>
+            <div id="blackboxFindingsBox" style="margin-bottom:10px;"></div>
+            <div class="grid-2">
+              <div>
+                <div style="font-weight:700;font-size:12px;color:var(--accent);margin-bottom:6px;">📈 最近黑匣子遥测快照（每2s fsync落盘，断电不丢失）</div>
+                <div style="max-height:220px;overflow-y:auto;">
+                  <table>
+                    <thead><tr><th>时间</th><th>CPU/GPU</th><th>最高温</th><th>功耗</th><th>内存</th><th>运行中任务</th></tr></thead>
+                    <tbody id="blackboxTelemetryBody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <div style="font-weight:700;font-size:12px;color:var(--amber);margin-bottom:6px;">🩺 上次开机崩溃前内核/系统错误 (journalctl -b -1 / pstore)</div>
+                <pre id="blackboxPrevErrBox" class="mono" style="background:var(--code-bg);border:1px solid var(--border);border-radius:6px;padding:8px;max-height:220px;overflow:auto;font-size:11px;line-height:1.45;white-space:pre-wrap;">点击右上角「🔎 立即采集重启/崩溃取证」或发生异常重启后自动展示</pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>📁 已落盘报告、黑匣子与日志文件</span></div>
+            <table>
+              <thead><tr><th>文件名</th><th>大小</th><th>操作</th></tr></thead>
+              <tbody id="reportsTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+      </main>
+
+      <!-- 底部实时日志抽屉（总览页默认隐藏，切到单项模块时显示） -->
+      <div class="log-drawer" id="logDrawer" style="display:none;">
+        <div class="log-resizer" id="logResizer" title="按住上下拖动调节日志框高度（双击恢复默认高度）"></div>
+        <div class="log-header" onclick="toggleLogDrawer()">
+          <div class="log-header-left">
+            <span>📜 实时运行日志 <span class="text-muted" id="logCount">(0 条)</span> <span class="text-muted" style="font-size:11px;font-weight:400;">· 上边框可拖动调高</span></span>
+            <span class="nav-badge badge-idle log-runner-pill" id="runnerStatusBadge" title="当前全局测试运行模式与执行轮次">待机</span>
+          </div>
+          <div class="row" onclick="event.stopPropagation()">
+            <label><input type="checkbox" id="logAutoScroll" checked> 自动滚动</label>
+            <button class="btn-sm" onclick="clearLogs()">清空日志</button>
+            <button class="btn-sm" onclick="toggleLogDrawer()">折叠/展开</button>
+          </div>
+        </div>
+        <div class="log-body" id="logBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通用模态框（文件浏览器 / GPIO映射表） -->
+  <div class="modal-backdrop" id="modalBackdrop" onclick="closeModal()">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-head">
+        <span id="modalTitle">选择文件</span>
+        <button class="btn-sm" onclick="closeModal()">✕ 关闭</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

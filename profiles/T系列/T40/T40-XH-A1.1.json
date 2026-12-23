@@ -1,0 +1,106 @@
+{
+  "model": "T40-XH-A1.1",
+  "series": "T系列",
+  "product": "T40",
+  "description": "T40-XH A1.1（RK3588）量产测试配置：4组数字编号DIDO(42-45/38-41)、RS485(ttyS5<->ttyS6)、RS232(ttyS1/ttyS8)、3路CAN(can0/1/2)、Type-E USB(8-1/7-1)、3网口(eth0/eth1/eth_ec)",
+  "gpio": {
+    "mode": "number",
+    "settle_ms": 100,
+    "marquee_delay_ms": 200,
+    "groups": [
+      {"id": 0, "enabled": true, "do_name": "DO0", "do_num": 42, "di_name": "DI0", "di_num": 38},
+      {"id": 1, "enabled": true, "do_name": "DO1", "do_num": 43, "di_name": "DI1", "di_num": 39},
+      {"id": 2, "enabled": true, "do_name": "DO2", "do_num": 44, "di_name": "DI2", "di_num": 40},
+      {"id": 3, "enabled": true, "do_name": "DO3", "do_num": 45, "di_name": "DI3", "di_num": 41}
+    ]
+  },
+  "serial": {
+    "baudrate": 9600,
+    "frame_count": 5,
+    "timeout_s": 1.0,
+    "rs485_level": 0,
+    "rs232_level": 1,
+    "gpio_mode": "number",
+    "rs485_groups": [
+      {"name": "RS485 (ttyS5 <-> ttyS6)", "enabled": true, "port_a": "/dev/ttyS5", "gpio_a_name": "", "gpio_a_num": null, "port_b": "/dev/ttyS6", "gpio_b_name": "", "gpio_b_num": null}
+    ],
+    "rs232_groups": [
+      {"name": "RS232-1 (ttyS1 自回环)", "enabled": true, "port": "/dev/ttyS1", "gpio_name": "", "gpio_num": null},
+      {"name": "RS232-2 (ttyS8 自回环)", "enabled": true, "port": "/dev/ttyS8", "gpio_name": "", "gpio_num": null}
+    ]
+  },
+  "spi": {
+    "enabled": false,
+    "auto_scan": false,
+    "devices": [],
+    "speed_hz": 2000000,
+    "mode": 0,
+    "sensor": "bme280"
+  },
+  "i2c": {
+    "auto_scan": false,
+    "oled_addr": "0x3C",
+    "oled_buses": [],
+    "gmsl_addr": "0x6B",
+    "gmsl_buses": [],
+    "check_gmsl": false,
+    "oled_text": "T40-XH PASS"
+  },
+  "can": {
+    "frame_count": 5,
+    "timeout_s": 3.0,
+    "groups": [
+      {"name": "组1 (can0 <-> can1)", "enabled": true, "tx": "can0", "rx": "can1"},
+      {"name": "组2 (can0 <-> can2)", "enabled": true, "tx": "can0", "rx": "can2"}
+    ],
+    "profiles": [
+      {"label": "经典CAN 500K", "fd": false, "bitrate": 500000, "dbitrate": 0, "enabled": true}
+    ]
+  },
+  "usb": {
+    "expected_usb3_count": 0,
+    "expected_usb2_count": 0,
+    "min_speed_mbps": 480,
+    "ignore_keywords": [],
+    "ports": [
+      {"name": "Type-E", "enabled": true, "path": "8-1", "companion_path": "7-1", "mode": "any"}
+    ],
+    "required_devices": [
+      {"name": "Realtek USB RGB Camera", "vid": "0bda", "pid": "5b01", "keyword": "usb rgb camera"}
+    ]
+  },
+  "audio": {
+    "audio_file": "",
+    "volume": 80,
+    "duration_s": 10,
+    "sink": "hw:AU6815,0",
+    "mic_enabled": true,
+    "mic_device": "hw:CARD=AIUIUSBMC,DEV=0",
+    "mic_channels": [12, 8],
+    "mic_rate": 16000,
+    "mic_duration_s": 2
+  },
+  "ethernet": {
+    "expected_ifaces": ["eth0", "eth1", "eth_ec"],
+    "ping_target": "223.5.5.5",
+    "ping_count": 3,
+    "min_speed_mbps": 1000,
+    "iperf_server_ip": "10.10.1.89",
+    "iperf_port": 5201,
+    "iperf_duration_s": 10,
+    "iperf_parallel": 4,
+    "iperf_protocol": "tcp",
+    "iperf_reverse": false
+  },
+  "wifi": {
+    "check_bluetooth": true
+  },
+  "peripherals": {
+    "nvme_dev": "",
+    "modem_5g_keyword": "",
+    "expect_wifi": true,
+    "expect_nvme": false,
+    "expect_5g": false
+  },
+  "suite_items": ["gpio", "rs485", "rs232", "can", "usb", "audio", "ethernet", "wifi"]
+}

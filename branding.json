@@ -1,0 +1,8 @@
+{
+  "app_title": "Jetson 产测上位机",
+  "app_subtitle": "自动化量产测试系统",
+  "company_name": "Mscape Test Suite",
+  "logo_path": "/mscape_logo.png",
+  "show_logo": true,
+  "show_subtitle": true
+}

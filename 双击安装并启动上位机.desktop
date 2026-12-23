@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=双击安装并启动上位机 (离线)
+Comment=在 Jetson 图形界面一键离线安装测试环境并启动上位机
+Exec=bash -c 'DIR="$(dirname "%k")"; bash "$DIR/gui_install.sh"'
+Icon=system-software-install
+Terminal=false
+Categories=Utility;Development;
